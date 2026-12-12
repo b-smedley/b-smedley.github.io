@@ -986,6 +986,8 @@ function keepAwake(){try{if(navigator.wakeLock)navigator.wakeLock.request("scree
 
 /* ================= PHONE ================= */
 const JKEY="punchline-join-v1";
+let hideTyping=true;
+try{hideTyping=localStorage.getItem("punchline-hide")!=="0"}catch(e){}
 let PID="",myName="",ppeer=null,pconn=null,lastMsg=0,retryT=null,joined=false,lastKey="";
 function setStatus(t){const el=$("p-status");el.textContent=t||"";el.hidden=!t}
 function psend(msg){
@@ -1039,7 +1041,23 @@ function renderPhone(v){
   lastKey=v.key;
   const main=$("p-main");main.textContent="";main.className=v.center?"center":"";
   if(v.v==="answer"){
-    const t=h("textarea","field");t.id="p-answer";t.maxLength=80;t.setAttribute("aria-label","Your answer");t.autocapitalize="sentences";
+    const solo=document.body.classList.contains("solo"),hide=solo&&hideTyping;
+    const t=h(hide?"input":"textarea","field");t.id="p-answer";t.maxLength=80;t.setAttribute("aria-label","Your answer");
+    if(hide){t.type="password";t.autocomplete="off";t.setAttribute("autocorrect","off");t.setAttribute("autocapitalize","off");t.spellcheck=false;t.placeholder="Typing is hidden";
+      t.addEventListener("keydown",e=>{if(e.key==="Enter")b.click()})}
+    else t.autocapitalize="sentences";
+    let toggle=null;
+    if(solo){
+      toggle=h("label","muted");toggle.style.cssText="display:flex;gap:8px;align-items:center;font-size:.95rem";
+      const cb=h("input");cb.type="checkbox";cb.id="p-hide";cb.checked=hideTyping;cb.style.cssText="width:20px;height:20px";
+      cb.addEventListener("change",()=>{
+        const keep=t.value;hideTyping=cb.checked;
+        try{localStorage.setItem("punchline-hide",hideTyping?"1":"0")}catch(e){}
+        lastKey="";renderPhone(v);
+        const n=$("p-answer");if(n){n.value=keep;n.dispatchEvent(new Event("input"))}
+      });
+      toggle.append(cb,h("span",null,"Hide my typing (this screen is on the TV)"));
+    }
     const warn=h("span","warn"),len=h("span","muted","0 / 80"),row=h("div","row-between");row.append(warn,len);
     const b=h("button","btn","Lock it in");b.type="button";
     t.addEventListener("input",()=>{len.textContent=t.value.length+" / 80";warn.textContent=""});
@@ -1048,7 +1066,9 @@ function renderPhone(v){
       if(!val){warn.textContent="Write something first. Anything.";return}
       if(psend({t:"answer",mi:v.mi,text:val})){b.disabled=true;b.textContent="Sending…";setTimeout(()=>{b.disabled=false;b.textContent="Lock it in"},4000)}
     });
-    main.append(h("p","kicker muted","Prompt "+v.k+" of "+(v.of||2)),h("h1","p-prompt",v.prompt),t,row,b);
+    main.append(h("p","kicker muted","Prompt "+v.k+" of "+(v.of||2)),h("h1","p-prompt",v.prompt));
+    if(toggle)main.append(toggle);
+    main.append(t,row,b);
     setTimeout(()=>{try{t.focus()}catch(e){}},50);
   }else if(v.v==="vote"){
     const box=h("div","choices");
