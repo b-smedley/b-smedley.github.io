@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Punchline party</title>
+<meta name="description" content="A party game for 3 to 10 people. One screen hosts, everyone joins on their phone with a QR code, writes funny answers and votes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* layout: host screen is a wide stage for the TV; phone screen is one thumb-sized column. coral vs teal marks the two rival answers */
+:root{--bg:#f3f0ff;--card:#ffffff;--ink:#1d1640;--muted:#6a638c;--line:#d9d3f2;--a:#f0435a;--b:#008f80;--pop:#ffd23f;--on:#ffffff;
+--display:"Bricolage Grotesque","Trebuchet MS",system-ui,sans-serif;--body:"Figtree",system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#151029;--card:#221a45;--ink:#f2eeff;--muted:#a9a1cf;--line:#3a3168;--a:#ff6577;--b:#2cc4b2;--on:#14102a}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.45;-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}
+h1,h2{font-family:var(--display);font-weight:800;line-height:1.08;margin:0;text-wrap:balance;overflow-wrap:anywhere}
+p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--pop);outline-offset:2px}
+.btn{display:block;width:100%;border:0;border-radius:16px;padding:16px 20px;font-family:var(--display);font-weight:800;font-size:1.2rem;background:var(--ink);color:var(--bg)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.ghost{background:transparent;color:var(--ink);border:2px solid var(--line);font-size:1rem;padding:12px 16px}
+.muted{color:var(--muted)}
+.mark{font-family:var(--display);font-weight:800;font-size:1.05rem;letter-spacing:-.01em;white-space:nowrap}
+.mark span{background:var(--pop);color:#1d1640;padding:1px 7px;border-radius:7px}
+.kicker{font-family:var(--display);font-weight:600;font-size:1.15rem}
+.chip{border:1px solid var(--line);border-radius:999px;padding:2px 12px;background:var(--card)}
+.badge{background:var(--pop);color:#1d1640;font-weight:700;font-size:.8em;border-radius:8px;padding:2px 8px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---------- host (TV) ---------- */
+#host{min-height:100%;padding:16px clamp(16px,3vw,48px) 28px;display:flex;flex-direction:column;gap:clamp(14px,2.5vh,28px)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.top-right{display:flex;align-items:center;gap:10px;font-size:.9rem;flex-wrap:wrap}
+.top-right button{border:1.5px solid var(--line);background:transparent;border-radius:999px;padding:5px 12px;font-weight:600;font-size:.85rem}
+.net{color:var(--a);font-weight:700}
+.codepill{font-family:var(--display);font-weight:800;letter-spacing:.12em;background:var(--ink);color:var(--bg);border-radius:8px;padding:2px 10px}
+.stage{flex:1;display:flex;flex-direction:column;gap:clamp(14px,2.5vh,28px)}
+.lobby{display:grid;grid-template-columns:minmax(260px,1fr) minmax(280px,1.2fr);gap:clamp(16px,3vw,40px);align-items:start}
+@media (max-width:760px){.lobby{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:clamp(16px,2vw,28px);display:flex;flex-direction:column;gap:14px}
+.qr{background:#fff;border-radius:16px;padding:10px;width:min(100%,46vh,420px);aspect-ratio:1;align-self:center}
+.qr svg{display:block;width:100%;height:100%}
+.joinurl{font-size:.95rem;overflow-wrap:anywhere;text-align:center}
+.bigcode{font-family:var(--display);font-weight:800;font-size:clamp(2.2rem,6vw,4rem);letter-spacing:.14em;text-align:center;line-height:1}
+#h-players{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+#h-players li{display:flex;align-items:center;justify-content:space-between;gap:8px;border:2px solid var(--line);border-radius:14px;padding:8px 8px 8px 14px;font-weight:700;font-size:1.15rem;overflow-wrap:anywhere}
+#h-players li.off{opacity:.45}
+#h-players li button{border:0;background:transparent;font-size:1.2rem;line-height:1;padding:4px 8px;color:var(--muted)}
+.seg{display:flex;gap:8px}
+.seg label{flex:1;position:relative}
+.seg input{position:absolute;opacity:0;inset:0}
+.seg span{display:block;text-align:center;padding:8px;border-radius:12px;border:2px solid var(--line);font-weight:700}
+.seg input:checked+span{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg input:focus-visible+span{outline:3px solid var(--pop);outline-offset:2px}
+.joinform{display:flex;gap:8px}
+.joinform input{flex:1;min-width:0;font:inherit;font-size:17px;padding:10px 12px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);text-transform:uppercase}
+.joinform button{border:2px solid var(--line);background:transparent;border-radius:12px;padding:0 16px;font-weight:700}
+.h-title{font-size:clamp(2rem,5.2vw,4.6rem)}
+.h-prompt{font-size:clamp(1.8rem,4.6vw,4.2rem)}
+.timer{font-family:var(--display);font-weight:800;font-size:clamp(2.4rem,7vw,6rem);font-variant-numeric:tabular-nums;line-height:1}
+.rowline{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.pchip{border:2px solid var(--line);border-radius:999px;padding:6px 16px;font-weight:700;font-size:clamp(1rem,1.8vw,1.5rem);background:var(--card)}
+.pchip.done{background:var(--b);border-color:var(--b);color:var(--on)}
+.pchip.half{border-color:var(--b)}
+.pchip.off{opacity:.45}
+.duel{display:grid;grid-template-columns:1fr 1fr;gap:clamp(12px,2vw,28px)}
+@media (max-width:640px){.duel{grid-template-columns:1fr}}
+.card{border-radius:24px;padding:clamp(16px,2.4vw,36px);display:flex;flex-direction:column;gap:12px;min-height:22vh;color:var(--on)}
+.card.ca{background:var(--a)}
+.card.cb{background:var(--b)}
+.card.lost{opacity:.6}
+.card .ans{font-family:var(--display);font-weight:800;font-size:clamp(1.4rem,3.4vw,3.2rem);line-height:1.12;overflow-wrap:anywhere;flex:1}
+.card .meta{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;font-weight:700;font-size:clamp(1rem,1.7vw,1.5rem)}
+.card .pts{font-family:var(--display);font-weight:800;font-size:1.4em;font-variant-numeric:tabular-nums}
+.card .chips .chip{background:rgba(255,255,255,.22);border-color:transparent;color:inherit;font-size:clamp(.85rem,1.3vw,1.15rem)}
+.card .badge{align-self:flex-start}
+#h-board{list-style:none;margin:0;padding:0;display:grid;gap:8px;max-width:900px;width:100%}
+#h-board li{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:clamp(10px,1.4vw,18px) 18px;display:flex;justify-content:space-between;gap:12px;font-weight:700;font-size:clamp(1.1rem,2.2vw,1.9rem)}
+#h-board li i{position:absolute;inset:0 auto 0 0;background:var(--pop);opacity:.28}
+#h-board li span{position:relative;overflow-wrap:anywhere}
+#h-board li .n{font-family:var(--display);font-variant-numeric:tabular-nums}
+#h-board li.lead{border-color:var(--ink);border-width:2px}
+.h-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.h-actions .btn{width:auto;min-width:220px}
+
+/* ---------- phone ---------- */
+#phone{max-width:520px;min-height:100%;margin:0 auto;padding:14px 18px 28px;display:flex;flex-direction:column;gap:16px}
+.me{display:flex;gap:10px;align-items:center;font-weight:700;font-size:.95rem}
+.me .n{font-family:var(--display);font-variant-numeric:tabular-nums;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:1px 10px}
+#p-status{background:var(--pop);color:#1d1640;border-radius:12px;padding:8px 12px;font-weight:700;font-size:.92rem}
+#p-main{flex:1;display:flex;flex-direction:column;gap:16px}
+#p-main.center{justify-content:center;text-align:center}
+.p-title{font-size:clamp(2rem,9vw,2.8rem)}
+.p-prompt{font-size:clamp(1.6rem,7.2vw,2.3rem)}
+.field{width:100%;font:inherit;font-size:19px;padding:14px;border-radius:16px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+textarea.field{resize:none;min-height:110px}
+.row-between{display:flex;justify-content:space-between;gap:12px;font-size:.9rem}
+.warn{color:var(--a);font-weight:600}
+.choices{display:grid;gap:12px}
+.choice{border:0;border-radius:20px;padding:22px 18px;text-align:left;font-family:var(--display);font-weight:800;font-size:clamp(1.3rem,6vw,1.8rem);line-height:1.15;color:var(--on);overflow-wrap:anywhere;min-height:96px}
+.choice.ca{background:var(--a)}
+.choice.cb{background:var(--b)}
+.choice:disabled{opacity:.5}
+</style>
+</head>
+<body>
+
+<!-- HOST SCREEN (opened without ?room=) -->
+<div id="host" hidden>
+  <header class="top">
+    <div class="mark">Punchline <span>party</span></div>
+    <div class="top-right">
+      <span id="h-net" class="net" role="status"></span>
+      <span id="h-round" class="muted"></span>
+      <span>Room <span class="codepill" id="h-code"></span></span>
+      <button id="h-full" type="button">Full screen</button>
+      <button id="h-end" type="button" hidden>End game</button>
+    </div>
+  </header>
+
+  <section class="stage" id="h-lobby">
+    <h1 class="h-title">Grab your phone. Scan to join.</h1>
+    <div class="lobby">
+      <div class="panel">
+        <div class="qr" id="h-qr" aria-label="QR code to join this room"></div>
+        <p class="joinurl muted" id="h-url"></p>
+        <p class="bigcode" id="h-bigcode"></p>
+        <p class="warn" id="h-filewarn" hidden>This page is open as a local file, so phones can't reach it. Open it from its web link instead.</p>
+      </div>
+      <div class="panel">
+        <h2 id="h-count">Players</h2>
+        <ul id="h-players"></ul>
+        <p class="muted" id="h-hint">Waiting for at least 3 players. The first to join gets the controls on their phone too.</p>
+        <div>
+          <p class="muted" style="font-size:.9rem;margin-bottom:6px">Rounds per game</p>
+          <div class="seg" role="radiogroup" aria-label="Rounds per game">
+            <label><input type="radio" name="rounds" id="hr1" value="1"><span>1</span></label>
+            <label><input type="radio" name="rounds" id="hr2" value="2"><span>2</span></label>
+            <label><input type="radio" name="rounds" id="hr3" value="3"><span>3</span></label>
+          </div>
+        </div>
+        <button class="btn" id="h-start" type="button" disabled>Start game</button>
+        <button class="btn ghost" id="h-newroom" type="button">Clear players and make a new room</button>
+        <details>
+          <summary class="muted">On a phone and meant to join?</summary>
+          <form class="joinform" id="h-joinform" style="margin-top:8px">
+            <input id="h-joincode" maxlength="4" placeholder="Room code" autocomplete="off" aria-label="Room code">
+            <button type="submit">Join</button>
+          </form>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="stage" id="h-answer" hidden>
+    <div class="rowline">
+      <div>
+        <p class="kicker muted" id="h-ans-kicker"></p>
+        <h1 class="h-title">Two prompts are on your phone. Be funny.</h1>
+      </div>
+      <div class="timer" id="h-timer-a"></div>
+    </div>
+    <div class="chips" id="h-ans-chips"></div>
+    <p class="muted">A name fills in when both answers are locked.</p>
+  </section>
+
+  <section class="stage" id="h-match" hidden>
+    <div class="rowline">
+      <p class="kicker muted" id="h-match-kicker"></p>
+      <div class="timer" id="h-timer-v"></div>
+    </div>
+    <h1 class="h-prompt" id="h-prompt"></h1>
+    <div class="duel" id="h-duel"></div>
+    <p class="kicker" id="h-match-status"></p>
+  </section>
+
+  <section class="stage" id="h-scores" hidden>
+    <p class="kicker muted" id="h-score-kicker"></p>
+    <h1 class="h-title" id="h-score-title"></h1>
+    <ol id="h-board"></ol>
+  </section>
+
+  <div class="h-actions" id="h-actions" hidden>
+    <button class="btn" id="h-next" type="button"></button>
+    <span class="muted" id="h-vipnote"></span>
+  </div>
+</div>
+
+<!-- PHONE SCREEN (opened with ?room=CODE) -->
+<div id="phone" hidden>
+  <header class="top">
+    <div class="mark">Punchline <span>party</span></div>
+    <div class="me" id="p-me" hidden><span id="p-name"></span><span class="n" id="p-score">0</span></div>
+  </header>
+  <p id="p-status" role="status" hidden></p>
+  <main id="p-main"></main>
+  <button class="btn" id="p-ctl" type="button" hidden></button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const PROMPTS=[
+"The worst thing to whisper during a group hug",
+"A terrible name for a retirement home",
+"What your dog is actually thinking when you leave for work",
+"The least helpful thing a GPS could say",
+"A rejected flavor of toothpaste",
+"The worst possible theme for a kid's birthday party",
+"What ghosts complain about at their staff meetings",
+"A bad thing to hear from your pilot mid-flight",
+"The real reason the dinosaurs went extinct",
+"A terrible slogan for a mattress store",
+"What the tooth fairy does with all those teeth",
+"The worst thing to find in a rental car glovebox",
+"A new Olympic event nobody asked for",
+"The worst superpower to get on a Monday",
+"Something you should never say at a job interview",
+"A candle scent that would not sell",
+"What aliens wrote in their review of Earth",
+"The worst name for a boat",
+"A fortune cookie message that ruins dinner",
+"What your houseplants say about you behind your back",
+"The least intimidating name for a motorcycle gang",
+"A bad time to start a slow clap",
+"The worst thing to bring to a potluck",
+"What cats would add to the constitution",
+"A terrible title for a self-help book",
+"The secret ingredient in grandma's famous casserole",
+"An unhelpful thing to shout at someone parallel parking",
+"The worst mascot for a hospital",
+"What the moon is jealous of",
+"A warning label that should exist but doesn't",
+"The worst thing to say right after \"I do\"",
+"A terrible feature for a smart fridge",
+"What pigeons are actually plotting",
+"The most disappointing thing to find in a treasure chest",
+"A bad name for a gym",
+"What your phone would say if it could talk back",
+"The worst advice for a first date",
+"A holiday that should exist",
+"What the lifeguard is really thinking",
+"A terrible thing to engrave on a trophy",
+"The worst ride at a budget theme park",
+"Something a wizard shouldn't say mid-spell",
+"A weird thing to collect",
+"The worst thing to yell in a library",
+"What Bigfoot does on weekends",
+"A terrible name for a perfume",
+"The least exciting thing to find in a time capsule",
+"What your car tells the mechanic about you",
+"A bad substitute for a wedding ring",
+"The worst ice cream topping",
+"A sign your babysitter is actually a spy",
+"An unsettling thing for a dentist to hum",
+"The worst new rule for family game night",
+"What the snowman says when no one's around",
+"A terrible password hint",
+"The worst Wi-Fi name for your neighbors to see",
+"A strange thing to hear from the apartment upstairs",
+"What a goose would say if it could apologize",
+"The worst opening line for a wedding toast",
+"A job that should never have a bring-your-kid-to-work day",
+"The worst thing to hear from the next bathroom stall",
+"A terrible name for a law firm",
+"What the last slice of pizza is thinking",
+"A feature nobody wants on their new car",
+"The worst thing to put on a billboard",
+"A rejected name for a new planet",
+"What the Loch Ness Monster does for a living",
+"A terrible thing to say when you meet your partner's parents",
+"The worst prize on a game show",
+"What your grandma's group chat is called",
+"A bad thing to hear from your tattoo artist",
+"The least useful app ever made",
+"What squirrels are saving up for",
+"A terrible first line for a novel",
+"The worst thing to find under your pillow",
+"A rule at the world's strictest summer camp",
+"What vampires do now that everyone stays up late",
+"The worst flavor of sports drink",
+"A bad thing to say to a police horse",
+"The worst name for a pet goldfish",
+"What your shoes would say after a long day",
+"A terrible invention for the bathroom",
+"The worst thing to overhear at the dentist",
+"What Santa does in July",
+"A bad slogan for an airline",
+"The worst souvenir to bring home",
+"What the office printer is really angry about",
+"A terrible thing to say on a roller coaster",
+"The least romantic anniversary gift",
+"A new crayon color nobody wants",
+"What mall Santas talk about on break",
+"The worst thing to see written in the sky",
+"A terrible theme for a restaurant",
+"What your cat tells the other cats about you",
+"The worst side hustle",
+"A bad thing to say while giving a toast",
+"What's really at the bottom of the ocean",
+"A terrible name for a band made of dads",
+"The worst sound for an alarm clock",
+"What robots will complain about in 100 years",
+"A bad time to say \"trust me\"",
+"The worst thing to hear from your taxi driver",
+"A terrible name for a hot sauce",
+"What the scarecrow does at night",
+"The world's least impressive world record",
+"A bad thing to find in your soup that isn't a fly",
+"The worst team name for a bowling league",
+"What a toddler would do as president",
+"A terrible topping for pizza",
+"The worst thing to say during a performance review",
+"What mermaids find annoying about humans",
+"A rejected cookie flavor",
+"The worst place to propose",
+"A bad name for a daycare",
+"What the dog is really barking at",
+"A terrible thing to hear over the grocery store intercom",
+"The worst thing to wear to a wedding",
+"What the Easter Bunny does the other 364 days",
+"A useless thing to keep in your emergency kit",
+"The worst title for a children's book",
+"A bad nickname for a surgeon",
+"What clouds gossip about",
+"The worst reason to call in sick",
+"A terrible feature for a pair of sneakers",
+"What your refrigerator thinks of your choices",
+"The worst item at a garage sale",
+"A sign you've been at the party too long",
+"What horses think about cars",
+"A terrible name for a cruise ship",
+"The worst thing to say in a haunted house",
+"A bad thing to teach a parrot",
+"The most useless college major",
+"What the wind is whispering",
+"A terrible thing to hear from a magician",
+"The worst text to get from your mom",
+"A weird law that should exist",
+"What's in the trunk of a clown's car",
+"The worst emoji that doesn't exist yet",
+"A bad name for a yoga pose",
+"What a T. rex would struggle with at the office",
+"A terrible thing to yell at a golf tournament",
+"The worst bedtime story",
+"What elves do when they get fired",
+"A bad place to hide a spare key",
+"The worst thing to say to a barber mid-haircut",
+"A new holiday tradition that would ruin everything",
+"What the mannequins do after the mall closes",
+"The worst smell for a new car",
+"A terrible excuse for being late",
+"What bees would say if they could talk",
+"The least threatening pirate name",
+"A bad thing to put in a piñata",
+"What the neighbors' dog knows about you",
+"The worst topic for a podcast",
+"A terrible thing to print on a T-shirt",
+"What a ghost would order at a drive-through",
+"The worst thing a waiter could say",
+"A bad name for a superhero's sidekick",
+"The world's worst camping tip",
+"What the sun does at night",
+"A terrible name for a breakfast cereal",
+"The worst reason to get a trophy",
+"What your couch has seen",
+"A bad thing to hear from a lifeguard",
+"The worst game to play at a baby shower",
+"A lie every dad tells",
+"What a raccoon would put on its résumé",
+"The worst feature of a haunted hotel",
+"A terrible thing to say when you win an award",
+"What the alphabet is missing",
+"The worst vending machine item",
+"A bad thing to hear in an elevator",
+"What your teacher really did on weekends",
+"The world's worst babysitter rule",
+"A terrible name for a nail salon",
+"What a penguin would hate about the beach",
+"The worst thing to find in your sleeping bag",
+"A bad voicemail greeting",
+"What knights complained about",
+"The least scary Halloween costume",
+"A terrible name for a dentist's office",
+"The worst advice from a fortune teller",
+"What the gym equipment says when you leave",
+"A bad substitute for sunscreen",
+"The worst way to announce big news",
+"What a cow thinks about all day",
+"A terrible thing to hear from a tour guide",
+"The worst secret menu item",
+"What cavemen argued about",
+"A bad name for a racehorse",
+"The worst thing to do at a red light",
+"What a wizard's search history looks like",
+"A terrible reality show idea",
+"The worst thing to say to a bride",
+"What the mail carrier really thinks of your street",
+"A weird thing to be afraid of",
+"The worst way to start a road trip",
+"What dolphins are laughing about",
+"A terrible gift for a teacher",
+"The worst thing to find in a hotel minibar",
+"A sport that should not involve horses",
+"What an owl does during the day",
+"The worst thing to shout at a fireworks show",
+"A bad name for a hurricane",
+"What your alarm clock dreams about",
+"The worst new feature for an elevator",
+"A terrible thing to hear from your grandma's parrot",
+"What goes on in the North Pole's HR department"
+];
+
+const qs=new URLSearchParams(location.search);
+const ROOM=(qs.get("room")||"").toUpperCase().replace(/[^A-Z]/g,"").slice(0,4);
+const PREFIX="punchline-party-v1-";
+const T_ANSWER=90000,T_VOTE=30000,T_REVEAL=12000,MAX_PLAYERS=10;
+const $=id=>document.getElementById(id);
+function h(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+function clean(s,n){return String(s==null?"":s).replace(/\s+/g," ").trim().slice(0,n)}
+function ordinal(n){const s=["th","st","nd","rd"],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0])}
+
+/* ================= HOST: game logic ================= */
+/*LOGIC-START*/
+let S=null;
+const conns=new Map(),seen=new Map();
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function newCode(){const L="ABCDEFGHJKLMNPQRSTUVWXYZ";let c="";for(let i=0;i<4;i++)c+=L[Math.floor(Math.random()*L.length)];return c}
+function freshState(used){return{code:newCode(),phase:"lobby",players:[],round:0,rounds:3,matchups:[],mi:0,deadline:0,used:used||[],ts:Date.now()}}
+function P(pid){return S.players.find(p=>p.pid===pid)}
+function vipPid(){const p=S.players.find(p=>p.online);return p?p.pid:null}
+function voters(m){return S.players.filter(p=>!m.a.includes(p.pid)).map(p=>p.pid)}
+function roster(){const out=[];S.matchups.forEach(m=>m.a.forEach(pid=>{if(!out.includes(pid))out.push(pid)}));return out}
+function ranked(){return S.players.slice().sort((x,y)=>y.score-x.score)}
+
+function pickPrompts(n){
+  let pool=PROMPTS.map((_,i)=>i).filter(i=>!S.used.includes(i));
+  if(pool.length<n){S.used=[];pool=PROMPTS.map((_,i)=>i)}
+  const picks=shuffle(pool).slice(0,n);
+  S.used.push(...picks);
+  return picks.map(i=>PROMPTS[i]);
+}
+function startGame(){
+  if(S.players.length<3)return;
+  S.players.forEach(p=>p.score=0);
+  S.round=0;
+  startRound();
+}
+function startRound(){
+  let pool=S.players.filter(p=>p.online);
+  if(pool.length<3)pool=S.players.slice();
+  if(pool.length<3){S.phase="lobby";S.deadline=0;sync();return}
+  S.round++;
+  const order=shuffle(pool.map(p=>p.pid)),n=order.length,prompts=pickPrompts(n);
+  S.matchups=order.map((pid,i)=>({prompt:prompts[i],a:[pid,order[(i+1)%n]],ans:["",""],done:[false,false],flip:Math.random()<.5,votes:{},pts:null,sweep:-1}));
+  S.mi=0;S.phase="answer";S.deadline=Date.now()+T_ANSWER;
+  sync();
+}
+function onAnswer(pid,mi,text){
+  if(S.phase!=="answer")return;
+  const m=S.matchups[mi];if(!m)return;
+  const slot=m.a.indexOf(pid);if(slot<0||m.done[slot])return;
+  const val=clean(text,80);if(!val)return;
+  m.ans[slot]=val;m.done[slot]=true;
+  if(!checkAnswers())sync();
+}
+function checkAnswers(){
+  if(S.phase!=="answer")return false;
+  const waiting=S.matchups.some(m=>m.a.some((pid,s)=>!m.done[s]&&P(pid)&&P(pid).online));
+  if(waiting)return false;
+  if(!S.matchups.some(m=>m.done[0]||m.done[1]))return false;
+  beginVoting();return true;
+}
+function beginVoting(){S.mi=-1;nextMatchup()}
+function nextMatchup(){
+  do{S.mi++}while(S.mi<S.matchups.length&&!S.matchups[S.mi].ans[0]&&!S.matchups[S.mi].ans[1]);
+  if(S.mi>=S.matchups.length){S.phase="scores";S.deadline=0}
+  else{S.phase="vote";S.deadline=Date.now()+T_VOTE}
+  sync();
+}
+function onVote(pid,mi,d){
+  if(S.phase!=="vote"||mi!==S.mi)return;
+  const m=S.matchups[mi];
+  if(m.a.includes(pid)||pid in m.votes||!P(pid))return;
+  m.votes[pid]=m.flip?(d?0:1):(d?1:0);
+  if(!checkVotes())sync();
+}
+function checkVotes(){
+  if(S.phase!=="vote")return false;
+  const m=S.matchups[S.mi];
+  const elig=voters(m).filter(pid=>P(pid).online);
+  if(!elig.length||!elig.every(pid=>pid in m.votes))return false;
+  reveal();return true;
+}
+function reveal(){
+  const m=S.matchups[S.mi],c=[0,0];
+  Object.keys(m.votes).forEach(pid=>c[m.votes[pid]]++);
+  const per=100*S.round;
+  m.pts=[c[0]*per,c[1]*per];m.sweep=-1;
+  if(c[0]+c[1]>=2){
+    if(c[1]===0)m.sweep=0;else if(c[0]===0)m.sweep=1;
+    if(m.sweep>-1)m.pts[m.sweep]+=per;
+  }
+  m.a.forEach((pid,s)=>{const p=P(pid);if(p)p.score+=m.pts[s]});
+  S.phase="reveal";S.deadline=Date.now()+T_REVEAL;
+  sync();
+}
+function advance(){
+  if(S.phase==="lobby")startGame();
+  else if(S.phase==="answer")beginVoting();
+  else if(S.phase==="vote")reveal();
+  else if(S.phase==="reveal")nextMatchup();
+  else if(S.phase==="scores"){if(S.round<S.rounds)startRound();else startGame()}
+}
+function ctlLabel(){
+  if(S.phase==="lobby")return S.players.length>=3?"Start the game":null;
+  if(S.phase==="answer")return "Skip the wait";
+  if(S.phase==="vote")return "Reveal now";
+  if(S.phase==="reveal")return "Next";
+  if(S.phase==="scores")return S.round<S.rounds?"Start round "+(S.round+1):"Play again";
+  return null;
+}
+function viewFor(p){
+  const vip=vipPid()===p.pid;
+  const v={t:"view",name:p.name,score:p.score,ctl:vip?ctlLabel():null,center:true};
+  const ph=S.phase,r=S.round;
+  if(ph==="lobby"){
+    const n=S.players.length;
+    v.v="wait";v.key="lobby"+n+(vip?"v":"");v.title="You're in, "+p.name;
+    v.msg=n<3?"Waiting for more players. It takes at least 3.":(vip?"Everyone here? You have the start button.":"Waiting for the game to start.");
+  }else if(ph==="answer"){
+    const mine=[];S.matchups.forEach((m,mi)=>{const s=m.a.indexOf(p.pid);if(s>-1)mine.push({mi,s,m})});
+    const todo=mine.find(x=>!x.m.done[x.s]);
+    if(!mine.length){v.v="wait";v.key="ans-out"+r;v.title="You're in from the next round";v.msg="You can still vote this round."}
+    else if(todo){v.v="answer";v.center=false;v.key="ans"+r+"-"+todo.mi;v.mi=todo.mi;v.prompt=todo.m.prompt;v.k=mine.indexOf(todo)+1}
+    else{v.v="wait";v.key="ans-done"+r;v.title="Locked in";v.msg="Waiting on the slow typers."}
+  }else if(ph==="vote"){
+    const m=S.matchups[S.mi],k="vote"+r+"-"+S.mi;
+    if(m.a.includes(p.pid)){v.v="wait";v.key=k+"a";v.title="Your answer is up";v.msg="No voting for your own. Watch the screen."}
+    else if(p.pid in m.votes){v.v="wait";v.key=k+"d";v.title="Vote counted";v.msg="Watch the screen."}
+    else{v.v="vote";v.center=false;v.key=k;v.mi=S.mi;v.prompt=m.prompt;v.a=[m.ans[m.flip?1:0]||"(no answer)",m.ans[m.flip?0:1]||"(no answer)"]}
+  }else if(ph==="reveal"){
+    const m=S.matchups[S.mi],s=m.a.indexOf(p.pid);
+    v.v="wait";v.key="rev"+r+"-"+S.mi;v.title="Look at the screen";
+    v.msg=s>-1?"That one earned you "+m.pts[s]+" points.":"";
+  }else if(ph==="scores"){
+    const rank=ranked().findIndex(x=>x.pid===p.pid)+1,fin=S.round>=S.rounds;
+    v.v="wait";v.key="sc"+r;v.title=fin?"You finished "+ordinal(rank):"Round "+r+" done";
+    v.msg=(fin?"Final score: ":"You're "+ordinal(rank)+" with ")+p.score+(fin?" points.":" points.");
+  }
+  return v;
+}
+/*LOGIC-END*/
+
+/* ================= HOST: network + screen ================= */
+const HKEY="punchline-host-v1";
+let peer=null,idTries=0,qrFor="";
+function hsave(){S.ts=Date.now();try{localStorage.setItem(HKEY,JSON.stringify(S))}catch(e){}}
+function hload(){try{const s=JSON.parse(localStorage.getItem(HKEY));if(s&&s.code&&Array.isArray(s.players)&&Array.isArray(s.matchups)&&Date.now()-s.ts<4*3600e3)return s}catch(e){}return null}
+function send(conn,msg){try{if(conn&&conn.open)conn.send(msg)}catch(e){}}
+function sync(){
+  hsave();renderHost();
+  conns.forEach((conn,pid)=>{const p=P(pid);if(p)send(conn,viewFor(p))});
+}
+function setNet(t){$("h-net").textContent=t||""}
+
+function openPeer(){
+  if(peer){try{peer.destroy()}catch(e){}}
+  if(typeof Peer==="undefined"){setNet("Couldn't load the connection library. Check the internet and reload.");return}
+  setNet("Opening the room…");
+  const me=peer=new Peer(PREFIX+S.code,{debug:1});
+  me.on("open",()=>{if(peer!==me)return;idTries=0;setNet("")});
+  me.on("connection",conn=>{
+    conn.on("data",d=>onData(conn,d));
+    conn.on("close",()=>dropConn(conn));
+    conn.on("error",()=>dropConn(conn));
+  });
+  me.on("disconnected",()=>{
+    if(peer!==me)return;
+    setNet("Reconnecting to the join server…");
+    setTimeout(()=>{if(peer===me&&!me.destroyed&&me.disconnected){try{me.reconnect()}catch(e){openPeer()}}},1500);
+  });
+  me.on("error",err=>{
+    if(peer!==me)return;
+    const t=err&&err.type;
+    if(t==="unavailable-id"){
+      idTries++;
+      if(S.players.length&&idTries<6){setNet("Reclaiming room "+S.code+"…");setTimeout(()=>{if(peer===me)openPeer()},2500)}
+      else{idTries=0;S.code=newCode();hsave();renderHost();openPeer()}
+    }else if(t==="browser-incompatible"){setNet("This browser can't host the game. Try Chrome, Edge or Safari.")}
+    else if(t==="network"||t==="server-error"||t==="socket-error"||t==="socket-closed"){
+      setNet("Lost the join server. Retrying…");
+      setTimeout(()=>{if(peer!==me)return;if(me.destroyed)openPeer();else if(me.disconnected){try{me.reconnect()}catch(e){openPeer()}}},3000);
+    }
+  });
+}
+function onData(conn,d){
+  if(!d||typeof d!=="object")return;
+  if(d.t==="join"){handleJoin(conn,d);return}
+  const pid=conn.pid;
+  if(!pid||conns.get(pid)!==conn)return;
+  seen.set(pid,Date.now());
+  if(d.t==="ping")send(conn,{t:"pong"});
+  else if(d.t==="answer")onAnswer(pid,d.mi,d.text);
+  else if(d.t==="vote")onVote(pid,d.mi,d.d);
+  else if(d.t==="ctl"){if(vipPid()===pid)advance()}
+}
+function handleJoin(conn,d){
+  const pid=clean(d.pid,40);if(!pid)return;
+  let p=P(pid);
+  if(!p){
+    if(S.players.length>=MAX_PLAYERS){send(conn,{t:"view",v:"wait",key:"full",center:true,title:"Room is full",msg:"This game tops out at "+MAX_PLAYERS+" players.",name:"",score:0,ctl:null});return}
+    const base=clean(d.name,14)||"Player";let name=base,i=2;
+    while(S.players.some(x=>x.name.toLowerCase()===name.toLowerCase()))name=base.slice(0,12)+" "+(i++);
+    p={pid,name,score:0,online:true};S.players.push(p);
+  }
+  const old=conns.get(pid);
+  conn.pid=pid;conns.set(pid,conn);seen.set(pid,Date.now());p.online=true;
+  if(old&&old!==conn){try{old.close()}catch(e){}}
+  sync();
+}
+function dropConn(conn){
+  const pid=conn.pid;
+  if(!pid||conns.get(pid)!==conn)return;
+  conns.delete(pid);
+  const p=P(pid);if(p)p.online=false;
+  if(!checkAnswers()&&!checkVotes())sync();
+}
+function kick(pid){
+  const conn=conns.get(pid);
+  if(conn){send(conn,{t:"kicked"});conns.delete(pid);setTimeout(()=>{try{conn.close()}catch(e){}},300)}
+  S.players=S.players.filter(p=>p.pid!==pid);
+  sync();
+}
+
+function show(id,on){$(id).hidden=!on}
+function renderHost(){
+  const ph=S.phase;
+  $("h-code").textContent=S.code;
+  $("h-round").textContent=ph==="lobby"?"":"Round "+S.round+" of "+S.rounds;
+  show("h-end",ph!=="lobby");
+  show("h-lobby",ph==="lobby");show("h-answer",ph==="answer");
+  show("h-match",ph==="vote"||ph==="reveal");show("h-scores",ph==="scores");
+  show("h-actions",ph!=="lobby");
+  const label=ctlLabel();
+  if(ph!=="lobby"){
+    $("h-next").textContent=label||"Next";
+    const vip=P(vipPid());
+    $("h-vipnote").textContent=vip?vip.name+" has this button on their phone too.":"";
+  }
+  if(ph==="lobby")renderLobby();
+  else if(ph==="answer")renderAnswerStage();
+  else if(ph==="vote"||ph==="reveal")renderMatch();
+  else if(ph==="scores")renderScores();
+  tickTimers();
+}
+function renderLobby(){
+  const url=location.origin+location.pathname+"?room="+S.code;
+  if(qrFor!==url){
+    qrFor=url;
+    $("h-url").textContent=url.replace(/^https?:\/\//,"");
+    $("h-bigcode").textContent=S.code;
+    try{const qr=qrcode(0,"M");qr.addData(url);qr.make();$("h-qr").innerHTML=qr.createSvgTag({cellSize:8,margin:0,scalable:true})}
+    catch(e){$("h-qr").textContent="QR code failed to load. Type the address below instead."}
+  }
+  show("h-filewarn",location.protocol==="file:");
+  const n=S.players.length,list=$("h-players");list.textContent="";
+  const vip=vipPid();
+  S.players.forEach(p=>{
+    const li=h("li",p.online?"":"off");
+    const nm=h("span",null,p.name+(p.online?"":" (away)"));
+    li.append(nm);
+    if(p.pid===vip)li.append(h("span","badge","controls"));
+    const x=h("button",null,"×");x.type="button";x.setAttribute("aria-label","Remove "+p.name);
+    x.addEventListener("click",()=>kick(p.pid));
+    li.append(x);list.append(li);
+  });
+  $("h-count").textContent=n?n+(n===1?" player":" players")+" in":"No players yet";
+  $("h-hint").hidden=n>=3;
+  $("h-start").disabled=n<3;
+  $("h-start").textContent=n<3?"Need "+(3-n)+" more to start":"Start game";
+  const r=$("hr"+S.rounds);if(r)r.checked=true;
+}
+function renderAnswerStage(){
+  $("h-ans-kicker").textContent="Round "+S.round+" of "+S.rounds+" · each vote is worth "+(100*S.round)+" points";
+  const box=$("h-ans-chips");box.textContent="";
+  roster().forEach(pid=>{
+    const p=P(pid);if(!p)return;
+    let done=0;S.matchups.forEach(m=>{const s=m.a.indexOf(pid);if(s>-1&&m.done[s])done++});
+    box.append(h("span","pchip"+(done>=2?" done":done===1?" half":"")+(p.online?"":" off"),p.name));
+  });
+}
+function renderMatch(){
+  const m=S.matchups[S.mi],rev=S.phase==="reveal";
+  $("h-match-kicker").textContent="Matchup "+(S.mi+1)+" of "+S.matchups.length;
+  $("h-prompt").textContent=m.prompt;
+  const duel=$("h-duel");duel.textContent="";
+  const c=[0,0];Object.keys(m.votes).forEach(pid=>c[m.votes[pid]]++);
+  const top=Math.max(c[0],c[1]);
+  [0,1].forEach(d=>{
+    const s=m.flip?1-d:d;
+    const card=h("div","card "+(d===0?"ca":"cb")+(rev&&c[s]<top?" lost":""));
+    if(rev&&m.sweep===s)card.append(h("span","badge","Clean sweep bonus"));
+    card.append(h("div","ans",m.ans[s]||"(no answer)"));
+    if(rev){
+      const meta=h("div","meta");
+      const a=P(m.a[s]);
+      meta.append(h("span",null,"by "+(a?a.name:"someone who left")),h("span","pts","+"+m.pts[s]));
+      const chips=h("div","chips");
+      Object.keys(m.votes).filter(pid=>m.votes[pid]===s).forEach(pid=>{const p=P(pid);if(p)chips.append(h("span","chip",p.name))});
+      if(!chips.children.length)chips.append(h("span",null,"No votes"));
+      card.append(meta,chips);
+    }
+    duel.append(card);
+  });
+  const elig=voters(m).filter(pid=>P(pid).online).length,inn=Object.keys(m.votes).length;
+  $("h-match-status").textContent=rev?"":"Vote on your phone. "+inn+" of "+Math.max(elig,inn)+" votes in.";
+}
+function renderScores(){
+  const fin=S.round>=S.rounds,rows=ranked();
+  $("h-score-kicker").textContent=fin?"Final scores":"After round "+S.round+" of "+S.rounds;
+  const best=rows.length?rows[0].score:0,max=Math.max(1,best);
+  const leaders=rows.filter(r=>r.score===best).map(r=>r.name);
+  let title="";
+  if(rows.length){
+    if(fin)title=leaders.length>1?leaders.join(" and ")+" tie for the win":leaders[0]+" wins";
+    else title=leaders.length>1?"It's tied at the top":leaders[0]+" is in the lead";
+  }
+  $("h-score-title").textContent=title;
+  const board=$("h-board");board.textContent="";
+  rows.forEach(r=>{
+    const li=h("li",r.score===best?"lead":"");
+    const bar=h("i");bar.style.width=Math.round(r.score/max*100)+"%";
+    li.append(bar,h("span",null,r.name),h("span","n",String(r.score)));
+    board.append(li);
+  });
+}
+function tickTimers(){
+  const left=S.deadline?Math.max(0,Math.ceil((S.deadline-Date.now())/1000)):0;
+  $("h-timer-a").textContent=S.phase==="answer"?String(left):"";
+  $("h-timer-v").textContent=S.phase==="vote"?String(left):"";
+}
+function hostTick(){
+  const now=Date.now();
+  conns.forEach((conn,pid)=>{if(now-(seen.get(pid)||0)>16000){try{conn.close()}catch(e){}dropConn(conn)}});
+  if(S.deadline&&now>=S.deadline&&(S.phase==="answer"||S.phase==="vote"||S.phase==="reveal"))advance();
+  else tickTimers();
+}
+function startHost(){
+  $("host").hidden=false;
+  S=hload()||freshState();
+  S.players.forEach(p=>p.online=false);
+  $("h-start").addEventListener("click",()=>{keepAwake();advance()});
+  $("h-next").addEventListener("click",()=>advance());
+  $("h-newroom").addEventListener("click",()=>{
+    conns.forEach(c=>{send(c,{t:"kicked"});setTimeout(()=>{try{c.close()}catch(e){}},300)});conns.clear();
+    S=freshState(S.used);hsave();renderHost();openPeer();
+  });
+  document.querySelectorAll('input[name="rounds"]').forEach(r=>r.addEventListener("change",()=>{S.rounds=+r.value;hsave()}));
+  let endT=null;
+  $("h-end").addEventListener("click",()=>{
+    const b=$("h-end");
+    if(b.dataset.armed){b.dataset.armed="";b.textContent="End game";S.phase="lobby";S.round=0;S.matchups=[];S.deadline=0;sync();return}
+    b.dataset.armed="1";b.textContent="Tap again to end";
+    clearTimeout(endT);endT=setTimeout(()=>{b.dataset.armed="";b.textContent="End game"},3000);
+  });
+  $("h-full").addEventListener("click",()=>{
+    keepAwake();
+    try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>{})}catch(e){}
+  });
+  $("h-joinform").addEventListener("submit",e=>{
+    e.preventDefault();
+    const c=$("h-joincode").value.toUpperCase().replace(/[^A-Z]/g,"");
+    if(c.length===4)location.search="?room="+c;
+  });
+  renderHost();openPeer();
+  setInterval(hostTick,500);
+}
+function keepAwake(){try{if(navigator.wakeLock)navigator.wakeLock.request("screen").catch(()=>{})}catch(e){}}
+
+/* ================= PHONE ================= */
+const JKEY="punchline-join-v1";
+let PID="",myName="",ppeer=null,pconn=null,lastMsg=0,retryT=null,joined=false,lastKey="";
+function setStatus(t){const el=$("p-status");el.textContent=t||"";el.hidden=!t}
+function psend(msg){
+  if(pconn&&pconn.open){try{pconn.send(msg);return true}catch(e){}}
+  setStatus("Reconnecting. Try again in a second.");return false;
+}
+function teardown(){const p=ppeer;ppeer=null;pconn=null;if(p){try{p.destroy()}catch(e){}}}
+function retry(msg){setStatus(msg);clearTimeout(retryT);retryT=setTimeout(connect,2500)}
+function connect(){
+  clearTimeout(retryT);teardown();
+  if(!joined)return;
+  if(typeof Peer==="undefined"){setStatus("Couldn't load the connection library. Check your internet and reload.");return}
+  if(!lastKey)setStatus("Connecting to room "+ROOM+"…");
+  const me=ppeer=new Peer({debug:1});
+  me.on("open",()=>{
+    if(ppeer!==me)return;
+    const c=pconn=me.connect(PREFIX+ROOM,{reliable:true,serialization:"json"});
+    c.on("open",()=>{if(pconn!==c)return;lastMsg=Date.now();setStatus("");c.send({t:"join",pid:PID,name:myName})});
+    c.on("data",d=>{if(pconn!==c)return;lastMsg=Date.now();onHost(d)});
+    c.on("close",()=>{if(pconn===c)retry("Lost the room. Reconnecting…")});
+    c.on("error",()=>{if(pconn===c)retry("Lost the room. Reconnecting…")});
+  });
+  me.on("error",err=>{
+    if(ppeer!==me)return;
+    const t=err&&err.type;
+    if(t==="peer-unavailable")retry("Can't find room "+ROOM+". Is the host screen open? Retrying…");
+    else if(t==="browser-incompatible")setStatus("This browser can't join. Try Chrome or Safari.");
+    else retry("Connection trouble. Retrying…");
+  });
+  retryT=setTimeout(()=>{if(ppeer===me&&!(pconn&&pconn.open))retry("Still trying to reach the room…")},10000);
+}
+function onHost(d){
+  if(!d||typeof d!=="object")return;
+  if(d.t==="kicked"){joined=false;clearTimeout(retryT);teardown();try{localStorage.removeItem(JKEY)}catch(e){}lastKey="";showJoin("The host removed you or reset the room.");return}
+  if(d.t==="view")renderPhone(d);
+}
+function renderPhone(v){
+  $("p-me").hidden=!v.name;
+  $("p-name").textContent=v.name||"";
+  $("p-score").textContent=String(v.score||0);
+  const ctl=$("p-ctl");ctl.hidden=!v.ctl;if(v.ctl){ctl.textContent=v.ctl;ctl.disabled=false}
+  if(v.key===lastKey)return;
+  lastKey=v.key;
+  const main=$("p-main");main.textContent="";main.className=v.center?"center":"";
+  if(v.v==="answer"){
+    const t=h("textarea","field");t.id="p-answer";t.maxLength=80;t.setAttribute("aria-label","Your answer");t.autocapitalize="sentences";
+    const warn=h("span","warn"),len=h("span","muted","0 / 80"),row=h("div","row-between");row.append(warn,len);
+    const b=h("button","btn","Lock it in");b.type="button";
+    t.addEventListener("input",()=>{len.textContent=t.value.length+" / 80";warn.textContent=""});
+    b.addEventListener("click",()=>{
+      const val=clean(t.value,80);
+      if(!val){warn.textContent="Write something first. Anything.";return}
+      if(psend({t:"answer",mi:v.mi,text:val})){b.disabled=true;b.textContent="Sending…";setTimeout(()=>{b.disabled=false;b.textContent="Lock it in"},4000)}
+    });
+    main.append(h("p","kicker muted","Prompt "+v.k+" of 2"),h("h1","p-prompt",v.prompt),t,row,b);
+    setTimeout(()=>{try{t.focus()}catch(e){}},50);
+  }else if(v.v==="vote"){
+    const box=h("div","choices");
+    const btns=[0,1].map(d=>{
+      const b=h("button","choice "+(d===0?"ca":"cb"),v.a[d]);b.type="button";
+      b.addEventListener("click",()=>{
+        if(psend({t:"vote",mi:v.mi,d})){btns.forEach(x=>x.disabled=true);setTimeout(()=>btns.forEach(x=>x.disabled=false),4000)}
+      });
+      return b;
+    });
+    box.append(...btns);
+    main.append(h("p","kicker muted","Tap the funnier one"),h("h1","p-prompt",v.prompt),box);
+  }else{
+    main.append(h("h1","p-title",v.title||""));
+    if(v.msg)main.append(h("p","muted",v.msg));
+  }
+  try{window.scrollTo(0,0)}catch(e){}
+}
+function showJoin(note){
+  $("p-me").hidden=true;$("p-ctl").hidden=true;setStatus(note||"");
+  const main=$("p-main");main.textContent="";main.className="";
+  const inp=h("input","field");inp.id="p-nameinput";inp.maxLength=14;inp.placeholder="Your name";inp.autocomplete="off";inp.setAttribute("aria-label","Your name");
+  try{inp.value=localStorage.getItem("punchline-name")||""}catch(e){}
+  const warn=h("p","warn");
+  const b=h("button","btn","Join the game");b.type="button";
+  const go=()=>{
+    const name=clean(inp.value,14);
+    if(!name){warn.textContent="Type a name so people know whose joke bombed.";return}
+    myName=name;joined=true;
+    try{localStorage.setItem("punchline-name",name);localStorage.setItem(JKEY,JSON.stringify({room:ROOM,name}))}catch(e){}
+    main.textContent="";main.className="center";main.append(h("h1","p-title","Joining…"));
+    connect();
+  };
+  b.addEventListener("click",go);
+  inp.addEventListener("keydown",e=>{if(e.key==="Enter")go()});
+  main.append(h("p","kicker muted","Room "+ROOM),h("h1","p-title","What should we call you?"),inp,warn,b);
+}
+function startPhone(){
+  $("phone").hidden=false;
+  try{PID=localStorage.getItem("punchline-pid")||""}catch(e){}
+  if(!PID){PID="p"+Math.random().toString(36).slice(2,10)+Date.now().toString(36);try{localStorage.setItem("punchline-pid",PID)}catch(e){}}
+  $("p-ctl").addEventListener("click",()=>{if(psend({t:"ctl"})){$("p-ctl").disabled=true;setTimeout(()=>{$("p-ctl").disabled=false},1500)}});
+  let prev=null;
+  try{prev=JSON.parse(localStorage.getItem(JKEY))}catch(e){}
+  if(prev&&prev.room===ROOM&&prev.name){
+    myName=prev.name;joined=true;
+    const main=$("p-main");main.className="center";main.append(h("h1","p-title","Rejoining…"));
+    connect();
+  }else showJoin();
+  setInterval(()=>{
+    if(!joined)return;
+    if(pconn&&pconn.open){
+      try{pconn.send({t:"ping"})}catch(e){}
+      if(Date.now()-lastMsg>13000)retry("Lost the room. Reconnecting…");
+    }
+  },4000);
+  document.addEventListener("visibilitychange",()=>{
+    if(document.visibilityState==="visible"&&joined&&!(pconn&&pconn.open))connect();
+  });
+}
+
+if(ROOM.length===4)startPhone();else startHost();
+</script>
+</body>
+</html>
