@@ -106,6 +106,10 @@ textarea.field{resize:none;min-height:110px}
 .choice.ca{background:var(--a)}
 .choice.cb{background:var(--b)}
 .choice:disabled{opacity:.5}
+.choice.small{padding:14px 16px;min-height:0;font-size:clamp(1.1rem,5vw,1.4rem)}
+.duel.many{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.duel.many .card{min-height:0;padding:clamp(12px,1.6vw,24px)}
+.duel.many .card .ans{font-size:clamp(1.15rem,2.3vw,2.1rem)}
 /* test mode: your own player panel sits under the stage on the same device */
 .solo #host{min-height:0}
 .solo #phone{min-height:0;margin-top:8px;border-top:3px dashed var(--line);padding-top:18px}
@@ -142,6 +146,14 @@ textarea.field{resize:none;min-height:110px}
         <ul id="h-players"></ul>
         <p class="muted" id="h-hint">Waiting for at least 3 players. The first to join gets the controls on their phone too.</p>
         <div>
+          <p class="muted" style="font-size:.9rem;margin-bottom:6px">Game type</p>
+          <div class="seg" role="radiogroup" aria-label="Game type">
+            <label><input type="radio" name="mode" id="hm-duel" value="duel"><span>Head to head</span></label>
+            <label><input type="radio" name="mode" id="hm-all" value="all"><span>Everyone answers</span></label>
+          </div>
+          <p class="muted" id="h-modehint" style="font-size:.9rem;margin-top:6px"></p>
+        </div>
+        <div>
           <p class="muted" style="font-size:.9rem;margin-bottom:6px">Rounds per game</p>
           <div class="seg" role="radiogroup" aria-label="Rounds per game">
             <label><input type="radio" name="rounds" id="hr1" value="1"><span>1</span></label>
@@ -168,12 +180,12 @@ textarea.field{resize:none;min-height:110px}
     <div class="rowline">
       <div>
         <p class="kicker muted" id="h-ans-kicker"></p>
-        <h1 class="h-title">Two prompts are on your phone. Be funny.</h1>
+        <h1 class="h-title" id="h-ans-title"></h1>
       </div>
       <div class="timer" id="h-timer-a"></div>
     </div>
     <div class="chips" id="h-ans-chips"></div>
-    <p class="muted">A name fills in when both answers are locked.</p>
+    <p class="muted" id="h-ans-hint"></p>
   </section>
 
   <section class="stage" id="h-match" hidden>
@@ -439,7 +451,12 @@ let S=null;
 const conns=new Map(),seen=new Map();
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function newCode(){const L="ABCDEFGHJKLMNPQRSTUVWXYZ";let c="";for(let i=0;i<4;i++)c+=L[Math.floor(Math.random()*L.length)];return c}
-function freshState(used){return{code:newCode(),phase:"lobby",players:[],round:0,rounds:3,matchups:[],mi:0,deadline:0,used:used||[],ts:Date.now()}}
+const N_ALL=3,T_VOTE_ALL=45000,T_REVEAL_ALL=16000;
+function freshState(used,mode){return{code:newCode(),phase:"lobby",mode:mode||"duel",players:[],round:0,rounds:3,matchups:[],mi:0,deadline:0,used:used||[],ts:Date.now()}}
+function cur(){return S.matchups[S.mi]}
+function isAll(){return !!(S.matchups[0]&&S.matchups[0].all)}
+function allVoters(m){return S.players.filter(p=>m.order.some(x=>x!==p.pid)).map(p=>p.pid)}
+function tally(m){const c={};m.order.forEach(pid=>c[pid]=0);Object.keys(m.votes).forEach(v=>{if(m.votes[v] in c)c[m.votes[v]]++});return c}
 function P(pid){return S.players.find(p=>p.pid===pid)}
 function vipPid(){const p=S.players.find(p=>p.online&&!p.bot);return p?p.pid:null}
 function voters(m){return S.players.filter(p=>!m.a.includes(p.pid)).map(p=>p.pid)}
@@ -464,28 +481,57 @@ function startRound(){
   if(pool.length<3)pool=S.players.slice();
   if(pool.length<3){S.phase="lobby";S.deadline=0;sync();return}
   S.round++;
-  const order=shuffle(pool.map(p=>p.pid)),n=order.length,prompts=pickPrompts(n);
-  S.matchups=order.map((pid,i)=>({prompt:prompts[i],a:[pid,order[(i+1)%n]],ans:["",""],done:[false,false],flip:Math.random()<.5,votes:{},pts:null,sweep:-1}));
+  if(S.mode==="all"){
+    S.matchups=pickPrompts(N_ALL).map(q=>({prompt:q,all:true,ans:{},order:[],votes:{},pts:{},fav:null}));
+  }else{
+    const order=shuffle(pool.map(p=>p.pid)),n=order.length,prompts=pickPrompts(n);
+    S.matchups=order.map((pid,i)=>({prompt:prompts[i],a:[pid,order[(i+1)%n]],ans:["",""],done:[false,false],flip:Math.random()<.5,votes:{},pts:null,sweep:-1}));
+  }
   S.mi=0;S.phase="answer";S.deadline=Date.now()+T_ANSWER;
   sync();
 }
 function onAnswer(pid,mi,text){
   if(S.phase!=="answer")return;
   const m=S.matchups[mi];if(!m)return;
-  const slot=m.a.indexOf(pid);if(slot<0||m.done[slot])return;
   const val=clean(text,80);if(!val)return;
-  m.ans[slot]=val;m.done[slot]=true;
+  if(m.all){
+    if(mi!==S.mi||!P(pid)||pid in m.ans)return;
+    m.ans[pid]=val;
+  }else{
+    const slot=m.a.indexOf(pid);if(slot<0||m.done[slot])return;
+    m.ans[slot]=val;m.done[slot]=true;
+  }
   if(!checkAnswers())sync();
 }
 function checkAnswers(){
   if(S.phase!=="answer")return false;
-  const waiting=S.matchups.some(m=>m.a.some((pid,s)=>!m.done[s]&&P(pid)&&P(pid).online));
-  if(waiting)return false;
-  if(!S.matchups.some(m=>m.done[0]||m.done[1]))return false;
+  if(isAll()){
+    const m=cur();
+    if(S.players.some(p=>p.online&&!(p.pid in m.ans)))return false;
+    if(!Object.keys(m.ans).length)return false;
+  }else{
+    const waiting=S.matchups.some(m=>m.a.some((pid,s)=>!m.done[s]&&P(pid)&&P(pid).online));
+    if(waiting)return false;
+    if(!S.matchups.some(m=>m.done[0]||m.done[1]))return false;
+  }
   beginVoting();return true;
 }
-function beginVoting(){S.mi=-1;nextMatchup()}
+function beginVoting(){
+  if(isAll()){
+    const m=cur();
+    m.order=shuffle(Object.keys(m.ans));
+    if(m.order.length<2){reveal();return}
+    S.phase="vote";S.deadline=Date.now()+T_VOTE_ALL;sync();return;
+  }
+  S.mi=-1;nextMatchup();
+}
 function nextMatchup(){
+  if(isAll()){
+    S.mi++;
+    if(S.mi>=S.matchups.length){S.phase="scores";S.deadline=0}
+    else{S.phase="answer";S.deadline=Date.now()+T_ANSWER}
+    sync();return;
+  }
   do{S.mi++}while(S.mi<S.matchups.length&&!S.matchups[S.mi].ans[0]&&!S.matchups[S.mi].ans[1]);
   if(S.mi>=S.matchups.length){S.phase="scores";S.deadline=0}
   else{S.phase="vote";S.deadline=Date.now()+T_VOTE}
@@ -494,21 +540,37 @@ function nextMatchup(){
 function onVote(pid,mi,d){
   if(S.phase!=="vote"||mi!==S.mi)return;
   const m=S.matchups[mi];
-  if(m.a.includes(pid)||pid in m.votes||!P(pid))return;
-  m.votes[pid]=m.flip?(d?0:1):(d?1:0);
+  if(!P(pid)||pid in m.votes)return;
+  if(m.all){
+    const target=m.order[d];
+    if(!target||target===pid)return;
+    m.votes[pid]=target;
+  }else{
+    if(m.a.includes(pid))return;
+    m.votes[pid]=m.flip?(d?0:1):(d?1:0);
+  }
   if(!checkVotes())sync();
 }
 function checkVotes(){
   if(S.phase!=="vote")return false;
-  const m=S.matchups[S.mi];
-  const elig=voters(m).filter(pid=>P(pid).online);
+  const m=cur();
+  const elig=(m.all?allVoters(m):voters(m)).filter(pid=>P(pid).online);
   if(!elig.length||!elig.every(pid=>pid in m.votes))return false;
   reveal();return true;
 }
 function reveal(){
-  const m=S.matchups[S.mi],c=[0,0];
+  const m=cur(),per=100*S.round;
+  if(m.all){
+    const c=tally(m),top=Math.max(0,...m.order.map(pid=>c[pid]));
+    const leaders=m.order.filter(pid=>c[pid]===top);
+    m.fav=top>=2&&leaders.length===1?leaders[0]:null;
+    m.pts={};
+    m.order.forEach(pid=>{m.pts[pid]=c[pid]*per+(m.fav===pid?per:0);const p=P(pid);if(p)p.score+=m.pts[pid]});
+    S.phase="reveal";S.deadline=Date.now()+T_REVEAL_ALL;
+    sync();return;
+  }
+  const c=[0,0];
   Object.keys(m.votes).forEach(pid=>c[m.votes[pid]]++);
-  const per=100*S.round;
   m.pts=[c[0]*per,c[1]*per];m.sweep=-1;
   if(c[0]+c[1]>=2){
     if(c[1]===0)m.sweep=0;else if(c[0]===0)m.sweep=1;
@@ -536,30 +598,39 @@ function ctlLabel(){
 function viewFor(p){
   const vip=vipPid()===p.pid;
   const v={t:"view",name:p.name,score:p.score,ctl:vip?ctlLabel():null,center:true};
-  const ph=S.phase,r=S.round;
+  const ph=S.phase,r=S.round,m=cur(),all=!!(m&&m.all);
   if(ph==="lobby"){
     const n=S.players.length;
     v.v="wait";v.key="lobby"+n+(vip?"v":"");v.title="You're in, "+p.name;
     v.msg=n<3?"Waiting for more players. It takes at least 3.":(vip?"Everyone here? You have the start button.":"Waiting for the game to start.");
+  }else if(ph==="answer"&&all){
+    if(p.pid in m.ans){v.v="wait";v.key="aans-done"+r+"-"+S.mi;v.title="Locked in";v.msg="Waiting on the slow typers."}
+    else{v.v="answer";v.center=false;v.key="aans"+r+"-"+S.mi;v.mi=S.mi;v.prompt=m.prompt;v.k=S.mi+1;v.of=S.matchups.length}
   }else if(ph==="answer"){
-    const mine=[];S.matchups.forEach((m,mi)=>{const s=m.a.indexOf(p.pid);if(s>-1)mine.push({mi,s,m})});
+    const mine=[];S.matchups.forEach((mm,mi)=>{const s=mm.a.indexOf(p.pid);if(s>-1)mine.push({mi,s,m:mm})});
     const todo=mine.find(x=>!x.m.done[x.s]);
     if(!mine.length){v.v="wait";v.key="ans-out"+r;v.title="You're in from the next round";v.msg="You can still vote this round."}
-    else if(todo){v.v="answer";v.center=false;v.key="ans"+r+"-"+todo.mi;v.mi=todo.mi;v.prompt=todo.m.prompt;v.k=mine.indexOf(todo)+1}
+    else if(todo){v.v="answer";v.center=false;v.key="ans"+r+"-"+todo.mi;v.mi=todo.mi;v.prompt=todo.m.prompt;v.k=mine.indexOf(todo)+1;v.of=2}
     else{v.v="wait";v.key="ans-done"+r;v.title="Locked in";v.msg="Waiting on the slow typers."}
+  }else if(ph==="vote"&&all){
+    const k="avote"+r+"-"+S.mi,opts=[];
+    m.order.forEach((pid,d)=>{if(pid!==p.pid)opts.push({d,text:m.ans[pid]})});
+    if(p.pid in m.votes){v.v="wait";v.key=k+"d";v.title="Vote counted";v.msg="Watch the screen."}
+    else if(!opts.length){v.v="wait";v.key=k+"n";v.title="Nothing to vote on";v.msg="Watch the screen."}
+    else{v.v="pick";v.center=false;v.key=k;v.mi=S.mi;v.prompt=m.prompt;v.opts=opts}
   }else if(ph==="vote"){
-    const m=S.matchups[S.mi],k="vote"+r+"-"+S.mi;
+    const k="vote"+r+"-"+S.mi;
     if(m.a.includes(p.pid)){v.v="wait";v.key=k+"a";v.title="Your answer is up";v.msg="No voting for your own. Watch the screen."}
     else if(p.pid in m.votes){v.v="wait";v.key=k+"d";v.title="Vote counted";v.msg="Watch the screen."}
     else{v.v="vote";v.center=false;v.key=k;v.mi=S.mi;v.prompt=m.prompt;v.a=[m.ans[m.flip?1:0]||"(no answer)",m.ans[m.flip?0:1]||"(no answer)"]}
   }else if(ph==="reveal"){
-    const m=S.matchups[S.mi],s=m.a.indexOf(p.pid);
     v.v="wait";v.key="rev"+r+"-"+S.mi;v.title="Look at the screen";
-    v.msg=s>-1?"That one earned you "+m.pts[s]+" points.":"";
+    if(all)v.msg=p.pid in m.pts?"That one earned you "+m.pts[p.pid]+" points.":"";
+    else{const s=m.a.indexOf(p.pid);v.msg=s>-1?"That one earned you "+m.pts[s]+" points.":""}
   }else if(ph==="scores"){
     const rank=ranked().findIndex(x=>x.pid===p.pid)+1,fin=S.round>=S.rounds;
     v.v="wait";v.key="sc"+r;v.title=fin?"You finished "+ordinal(rank):"Round "+r+" done";
-    v.msg=(fin?"Final score: ":"You're "+ordinal(rank)+" with ")+p.score+(fin?" points.":" points.");
+    v.msg=(fin?"Final score: ":"You're "+ordinal(rank)+" with ")+p.score+" points.";
   }
   return v;
 }
@@ -588,7 +659,7 @@ function renderLocal(){
   renderPhone(v);
   if(changed){
     try{
-      if(v.v==="answer"||v.v==="vote")$("phone").scrollIntoView({block:"start"});
+      if(v.v==="answer"||v.v==="vote"||v.v==="pick")$("phone").scrollIntoView({block:"start"});
       else window.scrollTo(0,0);
     }catch(e){}
   }
@@ -716,10 +787,24 @@ function renderLobby(){
   $("h-start").disabled=n<3;
   $("h-start").textContent=n<3?"Need "+(3-n)+" more to start":"Start game";
   const r=$("hr"+S.rounds);if(r)r.checked=true;
+  const all=S.mode==="all";
+  $(all?"hm-all":"hm-duel").checked=true;
+  $("h-modehint").textContent=all?"One prompt at a time. Everyone answers it, then votes for a favorite. "+N_ALL+" prompts per round.":"Each player answers two prompts. Answers face off in pairs and everyone else votes.";
 }
 function renderAnswerStage(){
-  $("h-ans-kicker").textContent="Round "+S.round+" of "+S.rounds+" · each vote is worth "+(100*S.round)+" points";
   const box=$("h-ans-chips");box.textContent="";
+  const worth="each vote is worth "+(100*S.round)+" points";
+  if(isAll()){
+    const m=cur();
+    $("h-ans-kicker").textContent="Round "+S.round+" of "+S.rounds+" \u00b7 prompt "+(S.mi+1)+" of "+S.matchups.length+" \u00b7 "+worth;
+    $("h-ans-title").textContent=m.prompt;
+    $("h-ans-hint").textContent="Everyone answers this one on their phone. A name fills in when the answer is locked.";
+    S.players.forEach(p=>{if(p.online||p.pid in m.ans)box.append(h("span","pchip"+(p.pid in m.ans?" done":"")+(p.online?"":" off"),p.name))});
+    return;
+  }
+  $("h-ans-kicker").textContent="Round "+S.round+" of "+S.rounds+" \u00b7 "+worth;
+  $("h-ans-title").textContent="Two prompts are on your phone. Be funny.";
+  $("h-ans-hint").textContent="A name fills in when both answers are locked.";
   roster().forEach(pid=>{
     const p=P(pid);if(!p)return;
     let done=0;S.matchups.forEach(m=>{const s=m.a.indexOf(pid);if(s>-1&&m.done[s])done++});
@@ -728,9 +813,35 @@ function renderAnswerStage(){
 }
 function renderMatch(){
   const m=S.matchups[S.mi],rev=S.phase==="reveal";
-  $("h-match-kicker").textContent="Matchup "+(S.mi+1)+" of "+S.matchups.length;
   $("h-prompt").textContent=m.prompt;
   const duel=$("h-duel");duel.textContent="";
+  if(m.all){
+    $("h-match-kicker").textContent="Prompt "+(S.mi+1)+" of "+S.matchups.length;
+    duel.className="duel many";
+    const c=tally(m);
+    const order=rev?m.order.slice().sort((x,y)=>c[y]-c[x]):m.order;
+    order.forEach(pid=>{
+      const i=m.order.indexOf(pid);
+      const card=h("div","card "+(i%2?"cb":"ca")+(rev&&c[pid]===0?" lost":""));
+      if(rev&&m.fav===pid)card.append(h("span","badge","Crowd favorite bonus"));
+      card.append(h("div","ans",m.ans[pid]));
+      if(rev){
+        const meta=h("div","meta"),a=P(pid);
+        meta.append(h("span",null,"by "+(a?a.name:"someone who left")),h("span","pts","+"+(m.pts[pid]||0)));
+        const chips=h("div","chips");
+        Object.keys(m.votes).filter(v=>m.votes[v]===pid).forEach(v=>{const p=P(v);if(p)chips.append(h("span","chip",p.name))});
+        if(!chips.children.length)chips.append(h("span",null,"No votes"));
+        card.append(meta,chips);
+      }
+      duel.append(card);
+    });
+    if(!m.order.length)duel.append(h("p","muted","Nobody answered this one."));
+    const el=allVoters(m).filter(pid=>P(pid).online).length,inn=Object.keys(m.votes).length;
+    $("h-match-status").textContent=rev?"":"Vote for your favorite on your phone. "+inn+" of "+Math.max(el,inn)+" votes in.";
+    return;
+  }
+  duel.className="duel";
+  $("h-match-kicker").textContent="Matchup "+(S.mi+1)+" of "+S.matchups.length;
   const c=[0,0];Object.keys(m.votes).forEach(pid=>c[m.votes[pid]]++);
   const top=Math.max(c[0],c[1]);
   [0,1].forEach(d=>{
@@ -797,28 +908,37 @@ function addBot(){
 function botStep(){
   const now=Date.now();
   const due=(k,lo,hi)=>{if(!botDue.has(k))botDue.set(k,now+lo+Math.random()*(hi-lo));return now>=botDue.get(k)};
-  const bots=S.players.filter(p=>p.bot);
-  if(S.phase==="answer"){
-    const r=S.round;
+  const line=()=>BOT_LINES[Math.floor(Math.random()*BOT_LINES.length)];
+  const bots=S.players.filter(p=>p.bot),r=S.round,mi0=S.mi;
+  if(S.phase==="answer"&&isAll()){
+    for(const b of bots){
+      if(S.phase!=="answer"||S.mi!==mi0)return;
+      if(!(b.pid in cur().ans)&&due("A"+r+"-"+mi0+b.pid,2000,7000))onAnswer(b.pid,mi0,line());
+    }
+  }else if(S.phase==="answer"){
     for(const b of bots){
       for(let mi=0;mi<S.matchups.length;mi++){
         if(S.phase!=="answer"||S.round!==r)return;
         const m=S.matchups[mi],s=m.a.indexOf(b.pid);
-        if(s>-1&&!m.done[s]&&due("a"+r+"-"+mi+b.pid,2000,7000))onAnswer(b.pid,mi,BOT_LINES[Math.floor(Math.random()*BOT_LINES.length)]);
+        if(s>-1&&!m.done[s]&&due("a"+r+"-"+mi+b.pid,2000,7000))onAnswer(b.pid,mi,line());
       }
     }
   }else if(S.phase==="vote"){
-    const mi=S.mi,r=S.round;
     for(const b of bots){
-      if(S.phase!=="vote"||S.mi!==mi)return;
-      const m=S.matchups[mi];
-      if(!m.a.includes(b.pid)&&!(b.pid in m.votes)&&due("v"+r+"-"+mi+b.pid,1500,5000))onVote(b.pid,mi,Math.random()<.5?0:1);
+      if(S.phase!=="vote"||S.mi!==mi0)return;
+      const m=S.matchups[mi0];
+      if(b.pid in m.votes||!due("v"+r+"-"+mi0+b.pid,1500,5000))continue;
+      if(m.all){
+        const opts=m.order.map((pid,d)=>pid===b.pid?-1:d).filter(d=>d>-1);
+        if(opts.length)onVote(b.pid,mi0,opts[Math.floor(Math.random()*opts.length)]);
+      }else if(!m.a.includes(b.pid))onVote(b.pid,mi0,Math.random()<.5?0:1);
     }
   }
 }
 function startHost(){
   $("host").hidden=false;
   S=hload()||freshState();
+  if(S.mode!=="all")S.mode="duel";
   if(!TEST)S.players=S.players.filter(p=>!p.bot&&!p.local);
   S.players.forEach(p=>p.online=!!(p.bot||p.local));
   if(TEST){
@@ -832,9 +952,10 @@ function startHost(){
   $("h-next").addEventListener("click",()=>advance());
   $("h-newroom").addEventListener("click",()=>{
     conns.forEach(c=>{send(c,{t:"kicked"});setTimeout(()=>{try{c.close()}catch(e){}},300)});conns.clear();
-    S=freshState(S.used);hsave();renderHost();renderLocal();openPeer();
+    S=freshState(S.used,S.mode);hsave();renderHost();renderLocal();openPeer();
   });
   document.querySelectorAll('input[name="rounds"]').forEach(r=>r.addEventListener("change",()=>{S.rounds=+r.value;hsave()}));
+  document.querySelectorAll('input[name="mode"]').forEach(r=>r.addEventListener("change",()=>{if(S.phase==="lobby"){S.mode=r.value==="all"?"all":"duel";hsave();renderHost()}}));
   let endT=null;
   $("h-end").addEventListener("click",()=>{
     const b=$("h-end");
@@ -920,7 +1041,7 @@ function renderPhone(v){
       if(!val){warn.textContent="Write something first. Anything.";return}
       if(psend({t:"answer",mi:v.mi,text:val})){b.disabled=true;b.textContent="Sending…";setTimeout(()=>{b.disabled=false;b.textContent="Lock it in"},4000)}
     });
-    main.append(h("p","kicker muted","Prompt "+v.k+" of 2"),h("h1","p-prompt",v.prompt),t,row,b);
+    main.append(h("p","kicker muted","Prompt "+v.k+" of "+(v.of||2)),h("h1","p-prompt",v.prompt),t,row,b);
     setTimeout(()=>{try{t.focus()}catch(e){}},50);
   }else if(v.v==="vote"){
     const box=h("div","choices");
@@ -933,6 +1054,17 @@ function renderPhone(v){
     });
     box.append(...btns);
     main.append(h("p","kicker muted","Tap the funnier one"),h("h1","p-prompt",v.prompt),box);
+  }else if(v.v==="pick"){
+    const box=h("div","choices");
+    const btns=(v.opts||[]).map((o,i)=>{
+      const b=h("button","choice small "+(i%2?"cb":"ca"),o.text);b.type="button";
+      b.addEventListener("click",()=>{
+        if(psend({t:"vote",mi:v.mi,d:o.d})){btns.forEach(x=>x.disabled=true);setTimeout(()=>btns.forEach(x=>x.disabled=false),4000)}
+      });
+      return b;
+    });
+    box.append(...btns);
+    main.append(h("p","kicker muted","Tap your favorite"),h("h1","p-prompt",v.prompt),box);
   }else{
     main.append(h("h1","p-title",v.title||""));
     if(v.msg)main.append(h("p","muted",v.msg));
