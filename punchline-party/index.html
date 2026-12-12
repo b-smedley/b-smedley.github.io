@@ -122,10 +122,15 @@ body.solo{display:flex;flex-direction:column}
 .solo #p-main .field{flex:1 1 180px;width:auto;min-height:0;height:44px;padding:8px 12px;font-size:17px;border-radius:12px}
 .solo #p-main .btn,.solo #p-ctl{width:auto;padding:9px 16px;font-size:1rem;border-radius:12px}
 .solo #p-main label{font-size:.85rem!important}
+.solo.same-prompt .p-prompt{display:none}
 .card.tap{cursor:pointer;box-shadow:0 0 0 3px var(--pop)}
 /* short screens: a phone held sideways, mirrored to a TV */
 @media (max-height:520px){
-  #host{padding:8px 16px 14px;gap:8px}
+  #host{padding:6px 16px 14px;gap:6px}
+  .top{gap:6px}
+  .top-right{font-size:.8rem;gap:6px}
+  .top-right button{padding:3px 10px;font-size:.78rem}
+  .mark{font-size:.95rem}
   .stage{gap:8px}
   .h-title,.h-prompt{font-size:clamp(1.25rem,7.5vh,2.3rem)}
   .timer{font-size:clamp(1.5rem,11vh,3rem)}
@@ -681,6 +686,7 @@ const LOCAL="local-player";
 function renderLocal(){
   const me=S?P(LOCAL):null;
   document.body.classList.toggle("solo",!!me);
+  document.body.classList.toggle("same-prompt",!!me&&isAll());
   $("phone").hidden=!me;
   $("h-playhere").hidden=!!me;
   if(!me){lastKey="";return}
