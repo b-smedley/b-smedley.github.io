@@ -145,6 +145,7 @@ textarea.field{resize:none;min-height:110px}
           </div>
         </div>
         <button class="btn" id="h-start" type="button" disabled>Start game</button>
+        <button class="btn ghost" id="h-addbot" type="button" hidden>Add a test bot</button>
         <button class="btn ghost" id="h-newroom" type="button">Clear players and make a new room</button>
         <details>
           <summary class="muted">On a phone and meant to join?</summary>
@@ -419,6 +420,7 @@ const PROMPTS=[
 const qs=new URLSearchParams(location.search);
 const ROOM=(qs.get("room")||"").toUpperCase().replace(/[^A-Z]/g,"").slice(0,4);
 const PREFIX="punchline-party-v1-";
+const TEST=qs.has("test");
 const T_ANSWER=90000,T_VOTE=30000,T_REVEAL=12000,MAX_PLAYERS=10;
 const $=id=>document.getElementById(id);
 function h(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
@@ -433,7 +435,7 @@ function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random
 function newCode(){const L="ABCDEFGHJKLMNPQRSTUVWXYZ";let c="";for(let i=0;i<4;i++)c+=L[Math.floor(Math.random()*L.length)];return c}
 function freshState(used){return{code:newCode(),phase:"lobby",players:[],round:0,rounds:3,matchups:[],mi:0,deadline:0,used:used||[],ts:Date.now()}}
 function P(pid){return S.players.find(p=>p.pid===pid)}
-function vipPid(){const p=S.players.find(p=>p.online);return p?p.pid:null}
+function vipPid(){const p=S.players.find(p=>p.online&&!p.bot);return p?p.pid:null}
 function voters(m){return S.players.filter(p=>!m.a.includes(p.pid)).map(p=>p.pid)}
 function roster(){const out=[];S.matchups.forEach(m=>m.a.forEach(pid=>{if(!out.includes(pid))out.push(pid)}));return out}
 function ranked(){return S.players.slice().sort((x,y)=>y.score-x.score)}
@@ -750,11 +752,51 @@ function hostTick(){
   conns.forEach((conn,pid)=>{if(now-(seen.get(pid)||0)>16000){try{conn.close()}catch(e){}dropConn(conn)}});
   if(S.deadline&&now>=S.deadline&&(S.phase==="answer"||S.phase==="vote"||S.phase==="reveal"))advance();
   else tickTimers();
+  if(TEST)botStep();
+}
+/* test mode (?test=1 on the host screen): bots that answer and vote by themselves */
+const BOT_NAMES=["Botley","Robo Rita","Chip","Beep Boop","Gizmo","Widget","Sprocket"];
+const BOT_LINES=["A wet sock full of regret","My uncle Gary, honestly","Free hugs, terms apply","Whatever is in that drawer","Seventeen angry geese","A firm handshake that never ends","Lukewarm soup, again","The sequel nobody ordered","It's bees. It's always bees.","A coupon for half a haircut","Me, but taller","Glitter. Just so much glitter.","Mild panic in a nice font","A kazoo solo at dawn","Two raccoons in a trench coat"];
+const botDue=new Map();
+function addBot(){
+  if(S.players.length>=MAX_PLAYERS)return;
+  let i=0,name;
+  do{name=BOT_NAMES[i%BOT_NAMES.length]+(i>=BOT_NAMES.length?" "+(Math.floor(i/BOT_NAMES.length)+1):"");i++}while(S.players.some(p=>p.name===name));
+  S.players.push({pid:"bot"+Date.now().toString(36)+i,name,score:0,online:true,bot:true});
+  sync();
+}
+function botStep(){
+  const now=Date.now();
+  const due=(k,lo,hi)=>{if(!botDue.has(k))botDue.set(k,now+lo+Math.random()*(hi-lo));return now>=botDue.get(k)};
+  const bots=S.players.filter(p=>p.bot);
+  if(S.phase==="answer"){
+    const r=S.round;
+    for(const b of bots){
+      for(let mi=0;mi<S.matchups.length;mi++){
+        if(S.phase!=="answer"||S.round!==r)return;
+        const m=S.matchups[mi],s=m.a.indexOf(b.pid);
+        if(s>-1&&!m.done[s]&&due("a"+r+"-"+mi+b.pid,2000,7000))onAnswer(b.pid,mi,BOT_LINES[Math.floor(Math.random()*BOT_LINES.length)]);
+      }
+    }
+  }else if(S.phase==="vote"){
+    const mi=S.mi,r=S.round;
+    for(const b of bots){
+      if(S.phase!=="vote"||S.mi!==mi)return;
+      const m=S.matchups[mi];
+      if(!m.a.includes(b.pid)&&!(b.pid in m.votes)&&due("v"+r+"-"+mi+b.pid,1500,5000))onVote(b.pid,mi,Math.random()<.5?0:1);
+    }
+  }
 }
 function startHost(){
   $("host").hidden=false;
   S=hload()||freshState();
-  S.players.forEach(p=>p.online=false);
+  if(!TEST)S.players=S.players.filter(p=>!p.bot);
+  S.players.forEach(p=>p.online=!!p.bot);
+  if(TEST){
+    $("h-addbot").hidden=false;
+    $("h-addbot").addEventListener("click",addBot);
+    document.querySelector("#host .mark").append(" ",h("span",null,"test mode"));
+  }
   $("h-start").addEventListener("click",()=>{keepAwake();advance()});
   $("h-next").addEventListener("click",()=>advance());
   $("h-newroom").addEventListener("click",()=>{
