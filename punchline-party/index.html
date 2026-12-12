@@ -115,6 +115,7 @@ textarea.field{resize:none;min-height:110px}
 .solo #phone{min-height:0;margin-top:8px;border-top:3px dashed var(--line);padding-top:18px}
 .solo #phone .mark{font-size:.9rem;color:var(--muted)}
 .solo #phone .mark span{background:none;color:inherit;padding:0}
+.solo #phone .mark::after{content:" \00b7 this device's player";font-family:var(--body);font-weight:600}
 </style>
 </head>
 <body>
@@ -163,7 +164,10 @@ textarea.field{resize:none;min-height:110px}
         </div>
         <button class="btn" id="h-start" type="button" disabled>Start game</button>
         <button class="btn ghost" id="h-addbot" type="button" hidden>Add a test bot</button>
-        <button class="btn ghost" id="h-playhere" type="button" hidden>Play on this device too</button>
+        <form class="joinform" id="h-playhere" hidden>
+          <input id="h-localname" maxlength="14" placeholder="Your name" autocomplete="off" aria-label="Your name, to play on this device" style="text-transform:none">
+          <button type="submit">Play on this device</button>
+        </form>
         <button class="btn ghost" id="h-newroom" type="button">Clear players and make a new room</button>
         <details>
           <summary class="muted">On a phone and meant to join?</summary>
@@ -650,10 +654,10 @@ function sync(){
 /* test mode: a player who lives on the host device, no network involved */
 const LOCAL="local-player";
 function renderLocal(){
-  const me=TEST&&S?P(LOCAL):null;
+  const me=S?P(LOCAL):null;
   document.body.classList.toggle("solo",!!me);
   $("phone").hidden=!me;
-  $("h-playhere").hidden=!TEST||!!me;
+  $("h-playhere").hidden=!!me;
   if(!me){lastKey="";return}
   const v=viewFor(me),changed=v.key!==lastKey;
   renderPhone(v);
@@ -666,7 +670,9 @@ function renderLocal(){
 }
 function addLocal(){
   if(P(LOCAL)||S.players.length>=MAX_PLAYERS)return;
-  S.players.push({pid:LOCAL,name:"You",score:0,online:true,local:true});
+  const base=clean($("h-localname").value,14)||"Host";let name=base,i=2;
+  while(S.players.some(x=>x.name.toLowerCase()===name.toLowerCase()))name=base.slice(0,12)+" "+(i++);
+  S.players.push({pid:LOCAL,name,score:0,online:true,local:true});
   sync();
 }
 function setNet(t){$("h-net").textContent=t||""}
@@ -939,13 +945,14 @@ function startHost(){
   $("host").hidden=false;
   S=hload()||freshState();
   if(S.mode!=="all")S.mode="duel";
-  if(!TEST)S.players=S.players.filter(p=>!p.bot&&!p.local);
+  if(!TEST)S.players=S.players.filter(p=>!p.bot);
   S.players.forEach(p=>p.online=!!(p.bot||p.local));
+  $("h-playhere").addEventListener("submit",e=>{e.preventDefault();addLocal()});
+  $("p-ctl").addEventListener("click",()=>psend({t:"ctl"}));
   if(TEST){
     $("h-addbot").hidden=false;
     $("h-addbot").addEventListener("click",addBot);
-    $("h-playhere").addEventListener("click",addLocal);
-    $("p-ctl").addEventListener("click",()=>psend({t:"ctl"}));
+
     document.querySelector("#host .mark").append(" ",h("span",null,"test mode"));
   }
   $("h-start").addEventListener("click",()=>{keepAwake();advance()});
@@ -982,7 +989,7 @@ const JKEY="punchline-join-v1";
 let PID="",myName="",ppeer=null,pconn=null,lastMsg=0,retryT=null,joined=false,lastKey="";
 function setStatus(t){const el=$("p-status");el.textContent=t||"";el.hidden=!t}
 function psend(msg){
-  if(TEST&&S&&P(LOCAL)){
+  if(S&&P(LOCAL)){
     setTimeout(()=>{
       if(msg.t==="answer")onAnswer(LOCAL,msg.mi,msg.text);
       else if(msg.t==="vote")onVote(LOCAL,msg.mi,msg.d);
