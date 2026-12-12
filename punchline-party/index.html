@@ -110,12 +110,37 @@ textarea.field{resize:none;min-height:110px}
 .duel.many{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .duel.many .card{min-height:0;padding:clamp(12px,1.6vw,24px)}
 .duel.many .card .ans{font-size:clamp(1.15rem,2.3vw,2.1rem)}
-/* test mode: your own player panel sits under the stage on the same device */
-.solo #host{min-height:0}
-.solo #phone{min-height:0;margin-top:8px;border-top:3px dashed var(--line);padding-top:18px}
-.solo #phone .mark{font-size:.9rem;color:var(--muted)}
-.solo #phone .mark span{background:none;color:inherit;padding:0}
-.solo #phone .mark::after{content:" \00b7 this device's player";font-family:var(--body);font-weight:600}
+/* one-device play: this device's player is a slim strip docked at the top, so it stays in view above the keyboard */
+body.solo{display:flex;flex-direction:column}
+.solo #host{min-height:0;flex:1}
+.solo #phone{order:-1;position:sticky;top:0;z-index:5;max-width:none;margin:0;min-height:0;padding:8px clamp(16px,3vw,48px);background:var(--card);border-bottom:2px solid var(--line);flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.solo #phone .top{min-height:0}
+.solo #phone .mark,.solo #p-status,.solo #p-main .kicker,.solo #p-main .row-between,.solo #phone .choices{display:none}
+.solo #p-main,.solo #p-main.center{flex:1 1 300px;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;text-align:left;gap:6px 10px}
+.solo .p-title{font-family:var(--body);font-weight:700;font-size:1.05rem}
+.solo .p-prompt{font-size:clamp(1.05rem,2.4vw,1.5rem);flex:1 1 100%}
+.solo #p-main .field{flex:1 1 180px;width:auto;min-height:0;height:44px;padding:8px 12px;font-size:17px;border-radius:12px}
+.solo #p-main .btn,.solo #p-ctl{width:auto;padding:9px 16px;font-size:1rem;border-radius:12px}
+.solo #p-main label{font-size:.85rem!important}
+.card.tap{cursor:pointer;box-shadow:0 0 0 3px var(--pop)}
+/* short screens: a phone held sideways, mirrored to a TV */
+@media (max-height:520px){
+  #host{padding:8px 16px 14px;gap:8px}
+  .stage{gap:8px}
+  .h-title,.h-prompt{font-size:clamp(1.25rem,7.5vh,2.3rem)}
+  .timer{font-size:clamp(1.5rem,11vh,3rem)}
+  .kicker{font-size:.95rem}
+  .card{min-height:0;padding:10px 14px;border-radius:16px;gap:6px}
+  .card .ans,.duel.many .card .ans{font-size:clamp(1rem,5.6vh,1.6rem)}
+  .card .meta{font-size:.95rem}
+  .pchip{font-size:.95rem;padding:3px 12px}
+  .panel{padding:12px;gap:8px;border-radius:16px}
+  .qr{width:min(100%,58vh)}
+  .bigcode{font-size:clamp(1.6rem,9vh,2.6rem)}
+  #h-board{grid-template-columns:1fr 1fr;max-width:none}
+  #h-board li{font-size:1.05rem;padding:8px 14px}
+  .h-actions .btn{min-width:0;padding:10px 18px;font-size:1rem}
+}
 </style>
 </head>
 <body>
@@ -659,14 +684,11 @@ function renderLocal(){
   $("phone").hidden=!me;
   $("h-playhere").hidden=!!me;
   if(!me){lastKey="";return}
-  const v=viewFor(me),changed=v.key!==lastKey;
+  let v=viewFor(me);
+  if(v.v==="vote"||v.v==="pick")v=Object.assign({},v,{v:"wait",title:"Your vote: tap your favorite card below",msg:""});
+  const changed=v.key!==lastKey;
   renderPhone(v);
-  if(changed){
-    try{
-      if(v.v==="answer"||v.v==="vote"||v.v==="pick")$("phone").scrollIntoView({block:"start"});
-      else window.scrollTo(0,0);
-    }catch(e){}
-  }
+  if(changed){try{window.scrollTo(0,0)}catch(e){}}
 }
 function addLocal(){
   if(P(LOCAL)||S.players.length>=MAX_PLAYERS)return;
@@ -821,6 +843,14 @@ function renderMatch(){
   const m=S.matchups[S.mi],rev=S.phase==="reveal";
   $("h-prompt").textContent=m.prompt;
   const duel=$("h-duel");duel.textContent="";
+  const lme=P(LOCAL),lv=lme&&!rev?viewFor(lme):null;
+  const tap=(card,d)=>{
+    card.classList.add("tap");card.setAttribute("role","button");card.tabIndex=0;
+    const go=()=>psend({t:"vote",mi:S.mi,d});
+    card.addEventListener("click",go);
+    card.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go()}});
+  };
+  const tapNote=lv&&(lv.v==="vote"||lv.v==="pick")?" Tap a card here to cast yours.":"";
   if(m.all){
     $("h-match-kicker").textContent="Prompt "+(S.mi+1)+" of "+S.matchups.length;
     duel.className="duel many";
@@ -831,6 +861,7 @@ function renderMatch(){
       const card=h("div","card "+(i%2?"cb":"ca")+(rev&&c[pid]===0?" lost":""));
       if(rev&&m.fav===pid)card.append(h("span","badge","Crowd favorite bonus"));
       card.append(h("div","ans",m.ans[pid]));
+      if(lv&&lv.v==="pick"&&pid!==LOCAL)tap(card,i);
       if(rev){
         const meta=h("div","meta"),a=P(pid);
         meta.append(h("span",null,"by "+(a?a.name:"someone who left")),h("span","pts","+"+(m.pts[pid]||0)));
@@ -843,7 +874,7 @@ function renderMatch(){
     });
     if(!m.order.length)duel.append(h("p","muted","Nobody answered this one."));
     const el=allVoters(m).filter(pid=>P(pid).online).length,inn=Object.keys(m.votes).length;
-    $("h-match-status").textContent=rev?"":"Vote for your favorite on your phone. "+inn+" of "+Math.max(el,inn)+" votes in.";
+    $("h-match-status").textContent=rev?"":"Vote for your favorite on your phone. "+inn+" of "+Math.max(el,inn)+" votes in."+tapNote;
     return;
   }
   duel.className="duel";
@@ -855,6 +886,7 @@ function renderMatch(){
     const card=h("div","card "+(d===0?"ca":"cb")+(rev&&c[s]<top?" lost":""));
     if(rev&&m.sweep===s)card.append(h("span","badge","Clean sweep bonus"));
     card.append(h("div","ans",m.ans[s]||"(no answer)"));
+    if(lv&&lv.v==="vote")tap(card,d);
     if(rev){
       const meta=h("div","meta");
       const a=P(m.a[s]);
@@ -867,7 +899,7 @@ function renderMatch(){
     duel.append(card);
   });
   const elig=voters(m).filter(pid=>P(pid).online).length,inn=Object.keys(m.votes).length;
-  $("h-match-status").textContent=rev?"":"Vote on your phone. "+inn+" of "+Math.max(elig,inn)+" votes in.";
+  $("h-match-status").textContent=rev?"":"Vote on your phone. "+inn+" of "+Math.max(elig,inn)+" votes in."+tapNote;
 }
 function renderScores(){
   const fin=S.round>=S.rounds,rows=ranked();
@@ -1064,7 +1096,7 @@ function renderPhone(v){
     b.addEventListener("click",()=>{
       const val=clean(t.value,80);
       if(!val){warn.textContent="Write something first. Anything.";return}
-      if(psend({t:"answer",mi:v.mi,text:val})){b.disabled=true;b.textContent="Sending…";setTimeout(()=>{b.disabled=false;b.textContent="Lock it in"},4000)}
+      if(psend({t:"answer",mi:v.mi,text:val})){try{t.blur()}catch(e){}b.disabled=true;b.textContent="Sending…";setTimeout(()=>{b.disabled=false;b.textContent="Lock it in"},4000)}
     });
     main.append(h("p","kicker muted","Prompt "+v.k+" of "+(v.of||2)),h("h1","p-prompt",v.prompt));
     if(toggle)main.append(toggle);
