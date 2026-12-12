@@ -106,6 +106,11 @@ textarea.field{resize:none;min-height:110px}
 .choice.ca{background:var(--a)}
 .choice.cb{background:var(--b)}
 .choice:disabled{opacity:.5}
+/* test mode: your own player panel sits under the stage on the same device */
+.solo #host{min-height:0}
+.solo #phone{min-height:0;margin-top:8px;border-top:3px dashed var(--line);padding-top:18px}
+.solo #phone .mark{font-size:.9rem;color:var(--muted)}
+.solo #phone .mark span{background:none;color:inherit;padding:0}
 </style>
 </head>
 <body>
@@ -146,6 +151,7 @@ textarea.field{resize:none;min-height:110px}
         </div>
         <button class="btn" id="h-start" type="button" disabled>Start game</button>
         <button class="btn ghost" id="h-addbot" type="button" hidden>Add a test bot</button>
+        <button class="btn ghost" id="h-playhere" type="button" hidden>Play on this device too</button>
         <button class="btn ghost" id="h-newroom" type="button">Clear players and make a new room</button>
         <details>
           <summary class="muted">On a phone and meant to join?</summary>
@@ -568,6 +574,29 @@ function send(conn,msg){try{if(conn&&conn.open)conn.send(msg)}catch(e){}}
 function sync(){
   hsave();renderHost();
   conns.forEach((conn,pid)=>{const p=P(pid);if(p)send(conn,viewFor(p))});
+  renderLocal();
+}
+/* test mode: a player who lives on the host device, no network involved */
+const LOCAL="local-player";
+function renderLocal(){
+  const me=TEST&&S?P(LOCAL):null;
+  document.body.classList.toggle("solo",!!me);
+  $("phone").hidden=!me;
+  $("h-playhere").hidden=!TEST||!!me;
+  if(!me){lastKey="";return}
+  const v=viewFor(me),changed=v.key!==lastKey;
+  renderPhone(v);
+  if(changed){
+    try{
+      if(v.v==="answer"||v.v==="vote")$("phone").scrollIntoView({block:"start"});
+      else window.scrollTo(0,0);
+    }catch(e){}
+  }
+}
+function addLocal(){
+  if(P(LOCAL)||S.players.length>=MAX_PLAYERS)return;
+  S.players.push({pid:LOCAL,name:"You",score:0,online:true,local:true});
+  sync();
 }
 function setNet(t){$("h-net").textContent=t||""}
 
@@ -790,18 +819,20 @@ function botStep(){
 function startHost(){
   $("host").hidden=false;
   S=hload()||freshState();
-  if(!TEST)S.players=S.players.filter(p=>!p.bot);
-  S.players.forEach(p=>p.online=!!p.bot);
+  if(!TEST)S.players=S.players.filter(p=>!p.bot&&!p.local);
+  S.players.forEach(p=>p.online=!!(p.bot||p.local));
   if(TEST){
     $("h-addbot").hidden=false;
     $("h-addbot").addEventListener("click",addBot);
+    $("h-playhere").addEventListener("click",addLocal);
+    $("p-ctl").addEventListener("click",()=>psend({t:"ctl"}));
     document.querySelector("#host .mark").append(" ",h("span",null,"test mode"));
   }
   $("h-start").addEventListener("click",()=>{keepAwake();advance()});
   $("h-next").addEventListener("click",()=>advance());
   $("h-newroom").addEventListener("click",()=>{
     conns.forEach(c=>{send(c,{t:"kicked"});setTimeout(()=>{try{c.close()}catch(e){}},300)});conns.clear();
-    S=freshState(S.used);hsave();renderHost();openPeer();
+    S=freshState(S.used);hsave();renderHost();renderLocal();openPeer();
   });
   document.querySelectorAll('input[name="rounds"]').forEach(r=>r.addEventListener("change",()=>{S.rounds=+r.value;hsave()}));
   let endT=null;
@@ -820,7 +851,7 @@ function startHost(){
     const c=$("h-joincode").value.toUpperCase().replace(/[^A-Z]/g,"");
     if(c.length===4)location.search="?room="+c;
   });
-  renderHost();openPeer();
+  renderHost();renderLocal();openPeer();
   setInterval(hostTick,500);
 }
 function keepAwake(){try{if(navigator.wakeLock)navigator.wakeLock.request("screen").catch(()=>{})}catch(e){}}
@@ -830,6 +861,14 @@ const JKEY="punchline-join-v1";
 let PID="",myName="",ppeer=null,pconn=null,lastMsg=0,retryT=null,joined=false,lastKey="";
 function setStatus(t){const el=$("p-status");el.textContent=t||"";el.hidden=!t}
 function psend(msg){
+  if(TEST&&S&&P(LOCAL)){
+    setTimeout(()=>{
+      if(msg.t==="answer")onAnswer(LOCAL,msg.mi,msg.text);
+      else if(msg.t==="vote")onVote(LOCAL,msg.mi,msg.d);
+      else if(msg.t==="ctl"&&vipPid()===LOCAL)advance();
+    },0);
+    return true;
+  }
   if(pconn&&pconn.open){try{pconn.send(msg);return true}catch(e){}}
   setStatus("Reconnecting. Try again in a second.");return false;
 }
@@ -898,7 +937,7 @@ function renderPhone(v){
     main.append(h("h1","p-title",v.title||""));
     if(v.msg)main.append(h("p","muted",v.msg));
   }
-  try{window.scrollTo(0,0)}catch(e){}
+  if(!document.body.classList.contains("solo")){try{window.scrollTo(0,0)}catch(e){}}
 }
 function showJoin(note){
   $("p-me").hidden=true;$("p-ctl").hidden=true;setStatus(note||"");
